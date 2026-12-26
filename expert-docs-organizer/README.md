@@ -18,43 +18,34 @@ PDF·HWP·PPT로 흩어져 있는 **이력서 · 프로필 · 통장사본 · �
   _관리/           ← 명부·처리 기록·변환 캐시(지우지 마세요)
 ```
 
-## 준비
+## 실행 파일(exe)로 쓰기 — 권장
 
-- Windows 10/11, 한글(한컴오피스), 파워포인트
-- [Python 3.11 이상](https://www.python.org/downloads/) — 설치할 때 "Add python.exe to PATH" 체크
+파이썬을 설치할 필요가 없습니다. `ExpertDocsOrganizer.exe` 파일 하나만 PC에 두고 더블클릭하면 됩니다.
 
-## 설치
+**필요한 것**: Windows 10/11, 한글(한컴오피스), 파워포인트
 
-1. 이 폴더(`expert-docs-organizer`)를 PC에 내려받습니다.
-2. `setup.bat` 을 더블클릭합니다(필요한 라이브러리 설치, `config.toml` 생성).
-3. `config.toml` 을 메모장으로 열어 원본 폴더(`input`)와 결과 폴더(`output`)를 적습니다.
+1. `ExpertDocsOrganizer.exe` 를 실행합니다. 처음 실행은 준비에 10~20초쯤 걸립니다.
+   - "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누릅니다(서명되지 않은 프로그램이라 뜨는 안내입니다).
+2. 창 위쪽에 **원본 폴더**, **결과 폴더**, **API 키**를 넣습니다.
+3. 아래 버튼을 왼쪽부터 순서대로 누릅니다.
 
-## API 연결 (이력 추출에 필요)
-
-Claude API를 씁니다. 둘 중 하나로 인증합니다.
-
-```
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-```
-
-API 키를 쓰는 경우에는 명령 프롬프트에서 `setx ANTHROPIC_API_KEY "발급받은키"` 를 한 번 실행한 뒤 창을 새로 엽니다.
-키를 `config.toml` 이나 이 폴더의 파일에 적지 마세요.
-
-- 기본 모델은 `claude-opus-5-6` 입니다(30일 데이터 보관 조건 필요). `config.toml` 의 `[api] model` 로 바꿀 수 있습니다.
-- 요청이 정책상 거절되면 다른 모델로 자동 재시도하는 서버 기능(fallbacks)을 켜 두었습니다.
-- API 없이 쓰려면 `[api] enabled = false` — 폴더 정리까지만 동작합니다.
-
-## 사용 순서
-
-`run.bat` 을 실행해 번호를 고릅니다.
-
-| 번호 | 하는 일 |
+| 버튼 | 하는 일 |
 |---|---|
-| 1. 환경 점검 | 한글·파워포인트·OCR·API가 이 PC에서 실제로 동작하는지 하나씩 돌려 봅니다. **처음 한 번은 꼭** 실행하세요. |
+| 1. 환경 점검 | 한글·파워포인트·OCR·API가 이 PC에서 실제로 동작하는지 하나씩 돌려 봅니다. **PC마다 처음 한 번은 꼭** 실행하세요. |
 | 2. 계획 만들기 | 원본을 읽어 `계획서.xlsx` 를 만듭니다. **파일은 아무것도 만들거나 옮기지 않습니다.** |
-| (엑셀 확인) | 계획서의 노란 줄(검토필요)을 확인하고 고칩니다. |
+| 계획서 열기 | 엑셀로 계획서를 엽니다. 노란 줄(검토필요)을 확인하고 고친 뒤 **저장하고 닫습니다.** |
 | 3. 계획대로 실행 | 계획서대로 결과 폴더에 저장합니다. 원본 폴더는 바뀌지 않습니다. |
 | 4. 이력 정보 추출 | 사람별 이력서·프로필을 읽어 `이력취합.xlsx` 와 `이력정보.txt` 를 만듭니다. |
+
+### 설정과 API 키는 어디에 저장되나
+
+- 입력한 폴더와 API 키는 `%APPDATA%\ExpertDocsOrganizer\settings.json` 에 저장되어 다음 실행 때 그대로 나옵니다.
+- **API 키는 Windows 계정으로 암호화(DPAPI)해 저장합니다.** 그 PC의 그 계정에서만 풀 수 있으므로,
+  다른 PC에서 쓰려면 exe를 복사한 뒤 그 PC에서 키를 한 번 다시 입력하면 됩니다. exe 파일 안에는 키가 들어가지 않습니다.
+- API 키는 [Claude Console](https://platform.claude.com/) 에서 발급합니다. 키 없이도 1~3번(폴더 정리)은 동작합니다.
+- 기본 모델은 `claude-opus-5-6` 입니다(30일 데이터 보관 조건 필요). 창에서 다른 모델을 고를 수 있습니다.
+- 요청이 정책상 거절되면 다른 모델로 자동 재시도하는 서버 기능(fallbacks)을 켜 두었습니다.
+- ID 머리글자(`L`)와 자릿수를 바꾸려면 위 settings.json 의 `prefix`, `digits` 를 고칩니다.
 
 처음에는 사람 몇 명분만 담은 작은 폴더로 1→2→3→4를 한 번 돌려 보고, 결과가 마음에 들면 전체에 적용하기를 권합니다.
 
@@ -118,7 +109,9 @@ OCR이 없어도 동작하지만, 스캔한 통장·신분증은 파일명으로
 - 신분증과 통장이 한 쪽에 같이 스캔된 경우 나누지 않고 `신분증통장사본` 하나로 저장합니다.
 - 네이버 클라우드에는 정리가 끝난 결과 폴더를 올리면 됩니다. 이 프로그램은 클라우드를 직접 건드리지 않습니다.
 
-## 명령으로 실행하기
+## 파이썬으로 직접 실행하기(개발자용)
+
+Python 3.11 이상에서 `setup.bat` → `config.toml` 수정 → `run.bat`. 같은 기능을 명령으로도 쓸 수 있습니다.
 
 ```
 .venv\Scripts\python -m organizer doctor
@@ -126,6 +119,14 @@ OCR이 없어도 동작하지만, 스캔한 통장·신분증은 파일명으로
 .venv\Scripts\python -m organizer apply
 .venv\Scripts\python -m organizer extract [--force] [--only L001]
 ```
+
+이 방식에서는 API 인증을 환경에서 읽습니다.
+
+```
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+exe는 GitHub Actions의 `Build organizer exe` 워크플로가 Windows 서버에서 만들고, 만든 exe로 점검·계획·실행을 돌려 봅니다.
 
 ## 시험
 
