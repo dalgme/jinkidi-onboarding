@@ -22,6 +22,8 @@ PDF·HWP·PPT로 흩어져 있는 **이력서 · 프로필 · 통장사본 · �
 
 파이썬을 설치할 필요가 없습니다. `ExpertDocsOrganizer.exe` 파일 하나만 PC에 두고 더블클릭하면 됩니다.
 
+내려받기: <https://github.com/dalgme/jinkidi-onboarding/releases/download/organizer-v0.2.0/ExpertDocsOrganizer.exe>
+
 **필요한 것**: Windows 10/11, 한글(한컴오피스), 파워포인트
 
 1. `ExpertDocsOrganizer.exe` 를 실행합니다. 처음 실행은 준비에 10~20초쯤 걸립니다.
