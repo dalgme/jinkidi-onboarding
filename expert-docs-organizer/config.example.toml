@@ -1,0 +1,31 @@
+# 이 파일을 config.toml 로 복사한 뒤 고쳐 쓰세요.
+# 경로는 작은따옴표로 감싸면 역슬래시(\)를 그대로 쓸 수 있습니다.
+
+[paths]
+input = 'D:\전문가자료'          # 원본 폴더 — 읽기만 하고 절대 바꾸지 않습니다
+output = 'D:\전문가자료_정리'     # 결과 폴더 — 원본 폴더 바깥이어야 합니다
+
+[naming]
+prefix = "L"        # ID 머리글자 →  L001
+digits = 3          # 번호 자릿수
+separator = "-"     # L001-홍길동-이력서.pdf
+
+[naming.labels]     # 파일명에 붙는 서류 이름
+resume = "이력서"
+profile = "프로필"
+bank = "통장사본"
+id = "신분증사본"
+id_bank = "신분증통장사본"   # 신분증과 통장이 한 쪽에 같이 스캔된 경우
+
+[options]
+keep_editable_original = true   # 한글·파워포인트 원본도 같은 이름으로 함께 보관
+write_person_txt = true         # 사람 폴더에 '이력정보.txt' 저장
+ocr_engine = "auto"             # auto | windows | tesseract | none
+tesseract_cmd = ''              # Tesseract 를 쓸 때 실행 파일 경로(비우면 자동으로 찾음)
+ocr_dpi = 200
+
+[api]
+enabled = true                  # false 면 이력 추출과 API 보조 판단을 쓰지 않습니다
+model = "claude-opus-5-6"
+effort = "medium"               # low | medium | high — 높을수록 꼼꼼하지만 느리고 비쌉니다
+use_for_classification = true   # 규칙으로 이름·종류를 못 정한 '글 문서'만 API에 물어봄

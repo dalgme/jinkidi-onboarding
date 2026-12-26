@@ -1,0 +1,102 @@
+"""사람 ↔ ID 명부와 처리 기록. 한 번 정한 ID는 바뀌지 않는다."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+from .config import Config
+
+PersonKey = tuple[str, str]  # (이름, 구분)
+
+
+def _load(path: Path, default):
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return default
+
+
+def _save(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+class Registry:
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+        self.path = cfg.admin_dir / "registry.json"
+        self.people: list[dict] = _load(self.path, {"people": []})["people"]
+
+    def _format(self, n: int) -> str:
+        return f"{self.cfg.prefix}{n:0{self.cfg.digits}d}"
+
+    def _next_number(self) -> int:
+        return max((p["number"] for p in self.people), default=0) + 1
+
+    def find(self, key: PersonKey) -> str | None:
+        for p in self.people:
+            if (p["name"], p.get("tag", "")) == key:
+                return p["id"]
+        return None
+
+    def preview(self, keys: list[PersonKey]) -> dict[PersonKey, str]:
+        """명부를 바꾸지 않고 ID를 미리 본다. 새 사람은 가나다순으로 다음 번호를 받는다."""
+        out, n = {}, self._next_number()
+        for key in sorted(set(keys)):
+            existing = self.find(key)
+            if existing:
+                out[key] = existing
+            else:
+                out[key] = self._format(n)
+                n += 1
+        return out
+
+    def assign(self, keys: list[PersonKey]) -> dict[PersonKey, str]:
+        out = self.preview(keys)
+        now = datetime.now().isoformat(timespec="seconds")
+        for key, pid in sorted(out.items(), key=lambda kv: kv[1]):
+            if not self.find(key):
+                number = int(pid[len(self.cfg.prefix):])
+                self.people.append({"id": pid, "number": number, "name": key[0], "tag": key[1], "created": now})
+        return out
+
+    def folder_name(self, pid: str, name: str) -> str:
+        return f"{pid}{self.cfg.separator}{name}"
+
+    def save(self) -> None:
+        _save(self.path, {"people": self.people})
+
+
+class Ledger:
+    """원본 파일(내용 해시)별로 무엇을 어디에 저장했는지 기록한다."""
+
+    def __init__(self, cfg: Config) -> None:
+        self.path = cfg.admin_dir / "ledger.json"
+        self.files: dict[str, dict] = _load(self.path, {})
+
+    def entry(self, sha1: str, rel: str) -> dict:
+        e = self.files.setdefault(sha1, {"path": rel, "saved": {}, "excluded": [], "done": False})
+        e["path"] = rel
+        return e
+
+    def is_done(self, sha1: str) -> bool:
+        return bool(self.files.get(sha1, {}).get("done"))
+
+    def handled_pages(self, sha1: str) -> set[str]:
+        e = self.files.get(sha1, {})
+        return set(e.get("saved", {})) | set(e.get("excluded", []))
+
+    def save(self) -> None:
+        _save(self.path, self.files)
+
+
+def allot_name(folder: Path, base: str, sep: str, taken: set[str]) -> str:
+    """folder 안에서 겹치지 않는 PDF 파일명. 같은 이름이 있으면 -2, -3 을 붙인다."""
+    n, name = 1, f"{base}.pdf"
+    while (folder / name).exists() or str(folder / name) in taken:
+        n += 1
+        name = f"{base}{sep}{n}.pdf"
+    taken.add(str(folder / name))
+    return name
