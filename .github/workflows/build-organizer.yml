@@ -1,0 +1,100 @@
+name: Build organizer exe
+
+# 전문가 서류 정리 도구(expert-docs-organizer)의 Windows 실행 파일을 만들고, 만든 exe를 실제로 돌려 본다.
+on:
+  push:
+    paths:
+      - "expert-docs-organizer/**"
+      - ".github/workflows/build-organizer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: expert-docs-organizer
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Unit tests
+        run: python -m unittest discover tests
+
+      - name: Korean OCR language (best effort)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: Add-WindowsCapability -Online -Name "Language.OCR~~~ko-KR~0.0.1.0"
+
+      - name: Build exe
+        run: |
+          $dll = python -c "import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec('pyhwpx').submodule_search_locations[0]) / 'FilePathCheckerModule.dll')"
+          pyinstaller --noconfirm --onefile --windowed --name ExpertDocsOrganizer `
+            --add-data "$dll;hwp" --collect-all pyhwpx --collect-submodules winrt --hidden-import winocr `
+            app.py
+          "exe: {0:N1} MB" -f ((Get-Item dist\ExpertDocsOrganizer.exe).Length / 1MB)
+
+      - name: Prepare samples
+        run: |
+          python tests/make_samples.py ci\in
+          "[paths]`ninput = 'ci\in'`noutput = 'ci\out'`n[api]`nenabled = false" | Set-Content ci\config.toml -Encoding utf8
+
+      - name: Run exe - environment check
+        run: |
+          $p = Start-Process dist\ExpertDocsOrganizer.exe -ArgumentList '--config','ci\config.toml','--log','ci\doctor.log','doctor' -Wait -PassThru
+          Get-Content ci\doctor.log -Encoding utf8
+          "exit code: $($p.ExitCode) (한글·파워포인트가 없는 서버라 [문제]가 나오는 것이 정상)"
+
+      - name: Run exe - plan
+        run: |
+          $p = Start-Process dist\ExpertDocsOrganizer.exe -ArgumentList '--config','ci\config.toml','--log','ci\plan.log','plan' -Wait -PassThru
+          Get-Content ci\plan.log -Encoding utf8
+          if ($p.ExitCode -ne 0) { throw "plan failed: $($p.ExitCode)" }
+          python tests/ci_check.py ci\out plan | Tee-Object ci\check-plan.log
+
+      - name: Run exe - apply
+        run: |
+          $p = Start-Process dist\ExpertDocsOrganizer.exe -ArgumentList '--config','ci\config.toml','--log','ci\apply.log','apply' -Wait -PassThru
+          Get-Content ci\apply.log -Encoding utf8
+          if ($p.ExitCode -ne 0) { throw "apply failed: $($p.ExitCode)" }
+          python tests/ci_check.py ci\out apply | Tee-Object ci\check-apply.log
+
+      - name: Run exe - window opens
+        run: |
+          $p = Start-Process dist\ExpertDocsOrganizer.exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "window closed by itself: $($p.ExitCode)" }
+          "window title: $((Get-Process -Id $p.Id).MainWindowTitle)" | Tee-Object ci\window.log
+          Stop-Process -Id $p.Id -Force
+
+      - name: Report
+        if: always()
+        run: |
+          foreach ($name in 'doctor','plan','check-plan','apply','check-apply','window') {
+            $file = "ci\$name.log"
+            if (Test-Path $file) {
+              $text = Get-Content $file -Raw -Encoding utf8
+              if ($text.Length -gt 3500) { $text = $text.Substring(0, 3500) }
+              $text = $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+              "::notice title=$name::$text"
+            }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ExpertDocsOrganizer
+          path: expert-docs-organizer/dist/ExpertDocsOrganizer.exe
+          if-no-files-found: error

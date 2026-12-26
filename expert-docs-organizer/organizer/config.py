@@ -37,6 +37,7 @@ class Config:
     api_model: str = "claude-opus-5-6"
     api_effort: str = "medium"
     api_classify: bool = True
+    api_key: str = ""  # 비어 있으면 환경변수·로그인 정보를 쓴다
     write_person_txt: bool = True
 
     @property
@@ -103,10 +104,15 @@ def load_config(path: Path) -> Config:
         api_classify=bool(api.get("use_for_classification", True)),
         write_person_txt=bool(opts.get("write_person_txt", True)),
     )
+    validate(cfg)
+    return cfg
+
+
+def validate(cfg: Config) -> None:
+    """원본 보호: 결과 폴더가 원본 폴더 안에 있으면 멈춘다."""
     try:
         inside = cfg.output.resolve().is_relative_to(cfg.input.resolve())
     except OSError:
         inside = False
     if inside:
-        raise SystemExit("output 폴더는 input 폴더 바깥에 두어야 합니다(원본 보호).")
-    return cfg
+        raise SystemExit("결과 폴더는 원본 폴더 바깥에 두어야 합니다(원본 보호).")

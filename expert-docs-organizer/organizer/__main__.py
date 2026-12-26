@@ -9,11 +9,9 @@ from .config import load_config
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):  # Windows 콘솔에서 한글이 깨지지 않게
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="organizer", description="전문가 서류 정리 도구")
     parser.add_argument("--config", default="config.toml", help="설정 파일 경로")
+    parser.add_argument("--log", default="", help="화면 대신 이 파일에 기록(창 없는 exe로 명령 실행할 때)")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor", help="환경 점검")
     p = sub.add_parser("plan", help="계획서(엑셀) 만들기 — 파일은 건드리지 않음")
@@ -25,6 +23,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--force", action="store_true", help="이미 추출한 사람도 다시")
     p.add_argument("--only", default="", help="이 ID만(예: L001)")
     args = parser.parse_args(argv)
+    if args.log:
+        sys.stdout = sys.stderr = open(args.log, "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+    for stream in (sys.stdout, sys.stderr):  # Windows 콘솔에서 한글이 깨지지 않게
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     cfg = load_config(Path(args.config))
 
     if args.command == "doctor":

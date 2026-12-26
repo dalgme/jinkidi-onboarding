@@ -107,7 +107,7 @@ def extract_all(cfg: Config, force: bool = False, only: str = "") -> None:
         if masked:
             rrn_people += 1
             print(f"  {p['id']} {p['name']}: 주민번호 {masked}건을 가리고 보냅니다.")
-        client = client or make_client()
+        client = client or make_client(cfg)
         try:
             data = call_json(client, cfg, SYSTEM, text, SCHEMA)
         except ApiStop as e:

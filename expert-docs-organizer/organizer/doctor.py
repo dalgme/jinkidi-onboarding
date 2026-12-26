@@ -104,7 +104,7 @@ def run(cfg: Config) -> bool:
         try:
             from .api import make_client
 
-            model = make_client().models.retrieve(cfg.api_model)
+            model = make_client(cfg).models.retrieve(cfg.api_model)
             results.append(_ok("API", f"모델 확인: {model.id}"))
         except Exception as e:
             results.append(_bad("API", f"{type(e).__name__}: {e} → README의 'API 연결' 항목을 확인하세요."))

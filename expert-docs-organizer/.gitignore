@@ -2,3 +2,7 @@ config.toml
 .venv/
 __pycache__/
 *.pyc
+build/
+dist/
+ci/
+*.spec

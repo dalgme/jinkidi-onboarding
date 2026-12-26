@@ -17,10 +17,10 @@ class ApiStop(RuntimeError):
     """더 진행해도 소용없는 오류(인증 실패 등)."""
 
 
-def make_client():
+def make_client(cfg: Config):
     import anthropic
 
-    return anthropic.Anthropic()
+    return anthropic.Anthropic(api_key=cfg.api_key) if cfg.api_key else anthropic.Anthropic()
 
 
 def call_json(client, cfg: Config, system: str, user: str, schema: dict, effort: str | None = None) -> dict:

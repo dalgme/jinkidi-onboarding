@@ -23,6 +23,10 @@ class Converter:
     """한글·파워포인트·워드를 한 번만 띄워 여러 파일에 재사용한다."""
 
     def __init__(self) -> None:
+        if sys.platform == "win32":
+            import pythoncom
+
+            pythoncom.CoInitialize()  # 창 프로그램의 작업 스레드에서도 한글·오피스를 조작할 수 있게
         self._hwp = None
         self._ppt = None
         self._word = None
@@ -61,6 +65,7 @@ class Converter:
     # --- Windows: 설치된 프로그램을 자동 조작 ---
     def _hwp_to_pdf(self, src: Path, dst: Path) -> None:
         if self._hwp is None:
+            register_hwp_security_module()
             from pyhwpx import Hwp
 
             self._hwp = Hwp(new=True, visible=False)
@@ -125,6 +130,35 @@ class Converter:
                 except Exception:
                     pass
         self._hwp = self._ppt = self._word = None
+
+
+def register_hwp_security_module() -> bool:
+    """한글이 파일을 열 때마다 '접근 허용'을 묻지 않도록 보안모듈을 등록한다(현재 사용자 레지스트리).
+
+    모듈 파일은 실행할 때마다 위치가 바뀌지 않도록 사용자 폴더에 복사해 둔다.
+    """
+    import winreg
+
+    from .settings import app_dir
+
+    name = "FilePathCheckerModule.dll"
+    bundled = Path(getattr(sys, "_MEIPASS", "")) / "hwp" / name  # exe 안에 넣어 둔 것
+    if not bundled.exists():
+        import importlib.util
+
+        spec = importlib.util.find_spec("pyhwpx")
+        bundled = Path(spec.submodule_search_locations[0]) / name if spec else bundled
+    if not bundled.exists():
+        return False
+    target = app_dir() / name
+    try:
+        if not target.exists() or target.stat().st_size != bundled.stat().st_size:
+            shutil.copyfile(bundled, target)
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\HNC\HwpAutomation\Modules") as key:
+            winreg.SetValueEx(key, "FilePathCheckerModule", 0, winreg.REG_SZ, str(target))
+        return True
+    except OSError:
+        return False
 
 
 def _libreoffice_to_pdf(src: Path, dst: Path) -> None:

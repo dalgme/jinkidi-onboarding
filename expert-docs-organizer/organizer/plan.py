@@ -106,7 +106,7 @@ def assist_with_api(cfg: Config, analyses: list[FileAnalysis]) -> int:
             targets.append((fa, docs[0], bool(unsure_kind)))
     if not targets:
         return 0
-    client = make_client()
+    client = make_client(cfg)
     done = 0
     for fa, seg, unsure in targets:
         text, _ = mask_rrn(fa.text_of(seg)[:2500])
