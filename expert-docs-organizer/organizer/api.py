@@ -23,37 +23,37 @@ def make_client(cfg: Config):
     return anthropic.Anthropic(api_key=cfg.api_key) if cfg.api_key else anthropic.Anthropic()
 
 
-def call_json(client, cfg: Config, system: str, user: str, schema: dict, effort: str | None = None) -> dict:
-    """정해진 형식(JSON 스키마)의 답을 받아 dict로 돌려준다."""
+def create_message(client, cfg: Config, **kwargs):
+    """메시지 한 번 호출. SDK 오류를 사용자에게 보여 줄 한국어 메시지로 바꾼다."""
     import anthropic
 
+    try:
+        return client.beta.messages.create(
+            model=cfg.api_model, max_tokens=16000, betas=[_FALLBACK_BETA], fallbacks="default", **kwargs
+        )
+    except anthropic.AuthenticationError as e:
+        raise ApiStop("API 인증 실패 — API 키를 확인하세요.") from e
+    except anthropic.PermissionDeniedError as e:
+        raise ApiStop(f"API 권한 없음: {e.message}") from e
+    except anthropic.NotFoundError as e:
+        raise ApiStop(f"모델 이름을 확인하세요({cfg.api_model}): {e.message}") from e
+    except anthropic.RateLimitError as e:
+        raise ApiFailure("요청 한도 초과 — 잠시 뒤 다시 시도하세요.") from e
+    except anthropic.APIStatusError as e:
+        raise ApiFailure(f"API 오류 {e.status_code}: {e.message}") from e
+    except anthropic.APIConnectionError as e:
+        raise ApiFailure("네트워크 오류 — 인터넷 연결을 확인하세요.") from e
+
+
+def call_json(client, cfg: Config, system: str, user: str, schema: dict, effort: str | None = None) -> dict:
+    """정해진 형식(JSON 스키마)의 답을 받아 dict로 돌려준다."""
     last = ""
     for _ in range(2):
-        try:
-            resp = client.beta.messages.create(
-                model=cfg.api_model,
-                max_tokens=16000,
-                betas=[_FALLBACK_BETA],
-                fallbacks="default",
-                system=system,
-                output_config={
-                    "effort": effort or cfg.api_effort,
-                    "format": {"type": "json_schema", "schema": schema},
-                },
-                messages=[{"role": "user", "content": user}],
-            )
-        except anthropic.AuthenticationError as e:
-            raise ApiStop("API 인증 실패 — 로그인 또는 API 키를 확인하세요.") from e
-        except anthropic.PermissionDeniedError as e:
-            raise ApiStop(f"API 권한 없음: {e.message}") from e
-        except anthropic.NotFoundError as e:
-            raise ApiStop(f"모델 이름을 확인하세요({cfg.api_model}): {e.message}") from e
-        except anthropic.RateLimitError as e:
-            raise ApiFailure("요청 한도 초과 — 잠시 뒤 다시 실행하세요.") from e
-        except anthropic.APIStatusError as e:
-            raise ApiFailure(f"API 오류 {e.status_code}: {e.message}") from e
-        except anthropic.APIConnectionError as e:
-            raise ApiFailure("네트워크 오류 — 인터넷 연결을 확인하세요.") from e
+        resp = create_message(
+            client, cfg, system=system,
+            output_config={"effort": effort or cfg.api_effort, "format": {"type": "json_schema", "schema": schema}},
+            messages=[{"role": "user", "content": user}],
+        )
         if resp.stop_reason == "end_turn":
             text = next((b.text for b in reversed(resp.content) if b.type == "text"), "")
             try:

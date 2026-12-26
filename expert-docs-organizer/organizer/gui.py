@@ -51,6 +51,8 @@ class App:
         }
         self.extra = {k: data[k] for k in ("effort", "prefix", "digits")}
         self.status = tk.StringVar(value="준비됨")
+        self.chat = None  # 대화는 처음 보낼 때 시작한다
+        self.chat_key: tuple = ()
         self._build()
         self.root.after(100, self._drain_log)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
@@ -59,8 +61,8 @@ class App:
     def _build(self) -> None:
         root = self.root
         root.title(f"전문가 서류 정리 {__version__}")
-        root.geometry("860x640")
-        root.minsize(720, 520)
+        root.geometry("880x720")
+        root.minsize(760, 600)
         pad = {"padx": 8, "pady": 4}
 
         box = ttk.LabelFrame(root, text="설정")
@@ -76,7 +78,7 @@ class App:
                      width=18).grid(row=2, column=2, **pad)
         ttk.Label(
             box, foreground="#555555",
-            text="원본 폴더는 읽기만 합니다. API 키는 이 PC의 Windows 계정으로 암호화해 저장하며, 이력 정보 추출에만 쓰입니다.",
+            text="원본 폴더는 읽기만 합니다. API 키는 이 PC의 Windows 계정으로 암호화해 저장하며, 이력 정보 추출과 AI와 대화에 쓰입니다.",
         ).grid(row=3, column=0, columnspan=3, sticky="w", **pad)
 
         steps = ttk.LabelFrame(root, text="순서대로 실행")
@@ -95,18 +97,67 @@ class App:
             steps.columnconfigure(col, weight=1)
             self.buttons.append(b)
 
-        frame = ttk.Frame(root)
-        frame.pack(fill="both", expand=True, padx=10, pady=4)
+        self.tabs = ttk.Notebook(root)
+        self.tabs.pack(fill="both", expand=True, padx=10, pady=4)
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="  작업 기록  ")
         self.log = tk.Text(frame, wrap="word", state="disabled", height=20)
         scroll = ttk.Scrollbar(frame, command=self.log.yview)
         self.log.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.log.pack(side="left", fill="both", expand=True)
+        self._build_chat()
         ttk.Label(root, textvariable=self.status, anchor="w").pack(fill="x", padx=12, pady=(0, 8))
         self._write(
             "처음이면 '1. 환경 점검'부터 실행하세요.\n"
             "2번은 계획서(엑셀)만 만듭니다. 계획서의 노란 줄을 확인·수정해 저장한 뒤 3번을 누르면 결과 폴더에 저장됩니다.\n\n"
         )
+
+    def _build_chat(self) -> None:
+        tab = ttk.Frame(self.tabs)
+        self.tabs.add(tab, text="  AI와 대화  ")
+        top = ttk.Frame(tab)
+        top.pack(fill="both", expand=True)
+        self.talk = tk.Text(top, wrap="word", state="disabled", height=14)
+        scroll = ttk.Scrollbar(top, command=self.talk.yview)
+        self.talk.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.talk.pack(side="left", fill="both", expand=True)
+        self.talk.tag_configure("me", foreground="#0b4f9e", spacing1=8)
+        self.talk.tag_configure("ai", spacing1=8)
+        self.talk.tag_configure("note", foreground="#777777")
+        self.talk.tag_configure("error", foreground="#b00020", spacing1=8)
+        bottom = ttk.Frame(tab)
+        bottom.pack(fill="x", pady=(6, 2))
+        self.ask = tk.Text(bottom, wrap="word", height=3)
+        self.ask.pack(side="left", fill="x", expand=True)
+        self.ask.bind("<Return>", self._on_enter)
+        side = ttk.Frame(bottom)
+        side.pack(side="right", padx=(6, 0))
+        self.send_button = ttk.Button(side, text="보내기", command=self.on_send)
+        self.send_button.pack(fill="x")
+        ttk.Button(side, text="새 대화", command=self.on_new_chat).pack(fill="x", pady=(4, 0))
+        self.buttons.append(self.send_button)
+        self._say("note", (
+            "보류·검토필요·실행 중 문제가 난 건을 물어보세요. 예) \"보류된 건 정리해 줘\", \"5번 줄은 왜 검토필요야?\", "
+            "\"7번 줄은 홍길동 통장사본으로 바꿔 줘\"\n"
+            "AI는 계획서와 실행 기록을 직접 확인하고, 요청하면 계획서 칸을 고칩니다(고치기 전 계획서는 자동 보관). "
+            "실제 저장은 '3. 계획대로 실행'을 눌러야 됩니다.\n"
+            "신분증·통장사본·미분류 문서의 내용은 AI에게 보내지 않습니다. 파일명·쪽·검토사유와 여기에 쓰신 글은 전송됩니다. "
+            "Enter로 보내고, Shift+Enter로 줄을 바꿉니다.\n"
+        ))
+
+    def _say(self, tag: str, text: str) -> None:
+        self.talk.configure(state="normal")
+        self.talk.insert("end", text + "\n", tag)
+        self.talk.see("end")
+        self.talk.configure(state="disabled")
+
+    def _on_enter(self, event) -> str | None:
+        if event.state & 0x1:  # Shift+Enter 는 줄바꿈
+            return None
+        self.on_send()
+        return "break"
 
     def _browse(self, key: str) -> None:
         chosen = filedialog.askdirectory(initialdir=self.vars[key].get() or None)
@@ -123,10 +174,12 @@ class App:
         try:
             while True:
                 item = self.log_queue.get_nowait()
-                if isinstance(item, tuple):  # 작업 스레드가 보낸 '끝' 신호
-                    self._finish(*item)
-                else:
+                if not isinstance(item, tuple):
                     self._write(item)
+                elif item[0] == "say":  # 대화 탭에 쓸 글
+                    self._say(item[1], item[2])
+                else:  # 작업 스레드가 보낸 '끝' 신호
+                    self._finish(*item)
         except queue.Empty:
             pass
         self.root.after(100, self._drain_log)
@@ -155,7 +208,7 @@ class App:
             self.root.destroy()
 
     # --- 작업 실행 ---
-    def _start(self, title: str, work) -> None:
+    def _start(self, title: str, work, quiet: bool = False) -> None:
         if self.busy:
             return
         try:
@@ -167,7 +220,9 @@ class App:
         for b in self.buttons:
             b.state(["disabled"])
         self.status.set(f"{title} 진행 중…")
-        self._write(f"\n━━ {title} ━━\n")
+        if not quiet:
+            self.tabs.select(0)
+            self._write(f"\n━━ {title} ━━\n")
 
         def run() -> None:
             try:
@@ -191,6 +246,8 @@ class App:
         for b in self.buttons:
             b.state(["!disabled"])
         self.status.set(f"{title} — {result}")
+        if title in ("계획 만들기", "계획대로 실행") and result == "끝":
+            self._write("보류·검토필요·문제 건은 'AI와 대화' 탭에서 물어볼 수 있습니다.\n")
 
     def on_doctor(self) -> None:
         from .doctor import run
@@ -225,6 +282,43 @@ class App:
         from .extract import extract_all
 
         self._start("이력 정보 추출", extract_all)
+
+    # --- AI와 대화 ---
+    def on_new_chat(self) -> None:
+        if self.busy:
+            return
+        self.chat = None
+        self._say("note", "\n── 새 대화를 시작합니다 ──")
+
+    def on_send(self) -> None:
+        text = self.ask.get("1.0", "end").strip()
+        if not text or self.busy:
+            return
+        if not self._has_key():
+            messagebox.showwarning("API 키", "AI와 대화하려면 API 키가 필요합니다. 위 칸에 입력해 주세요.")
+            return
+        key = tuple(v.get().strip() for v in self.vars.values())
+
+        def say(tag: str, body: str) -> None:  # 화면 갱신은 화면 스레드가 한다
+            self.log_queue.put(("say", tag, body))
+
+        def work(cfg) -> None:
+            from .api import ApiFailure, ApiStop
+            from .chat import ChatSession
+
+            if self.chat is None or self.chat_key != key:  # 폴더·키·모델이 바뀌면 새로 시작한다
+                self.chat, self.chat_key = ChatSession(cfg), key
+            try:
+                answer = self.chat.send(text, lambda note: say("note", f"  · {note}"))
+                say("ai", f"AI  {answer}")
+            except (ApiFailure, ApiStop) as e:
+                say("error", f"보내지 못했습니다: {e}")
+            except Exception:
+                say("error", "예기치 못한 오류입니다. 아래 내용을 그대로 전달해 주세요.\n" + traceback.format_exc())
+
+        self.ask.delete("1.0", "end")
+        self._say("me", f"나  {text}")
+        self._start("AI와 대화", work, quiet=True)
 
     def on_open_plan(self) -> None:
         self._open(lambda cfg: cfg.plan_path, "계획서가 아직 없습니다. '2. 계획 만들기'를 먼저 실행하세요.")

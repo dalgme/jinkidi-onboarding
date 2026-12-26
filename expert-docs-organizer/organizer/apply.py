@@ -107,6 +107,24 @@ def apply_plan(cfg: Config) -> None:
     print(f"명단: {cfg.output / '명단.xlsx'}\n기록: {log_path}")
 
 
+def roster(cfg: Config, registry: Registry) -> list[dict]:
+    """사람별 ID·폴더·서류 수·누락 서류."""
+    out = []
+    for p in sorted(registry.people, key=lambda x: x["number"]):
+        folder = cfg.output / registry.folder_name(p["id"], p["name"])
+        c = {k: len(list(folder.glob(f"*{cfg.separator}{cfg.label_of(k)}*.pdf"))) for k in SAVE_KINDS}
+        missing = []
+        if not c["resume"] and not c["profile"]:
+            missing.append("이력서")
+        if not c["bank"] and not c["id_bank"]:
+            missing.append("통장사본")
+        if not c["id"] and not c["id_bank"]:
+            missing.append("신분증사본")
+        out.append({"id": p["id"], "name": p["name"], "tag": p.get("tag", ""), "folder": folder.name,
+                    "counts": c, "missing": missing})
+    return out
+
+
 def write_roster(cfg: Config, registry: Registry) -> None:
     """ID·이름·폴더·서류 보유 현황을 명단.xlsx 로 쓴다."""
     wb = Workbook()
@@ -116,17 +134,8 @@ def write_roster(cfg: Config, registry: Registry) -> None:
     ws.append(["ID", "이름", "구분", "폴더", *[cfg.label_of(k) for k in kinds], "누락"])
     for cell in ws[1]:
         cell.font = Font(bold=True)
-    for p in sorted(registry.people, key=lambda x: x["number"]):
-        folder = cfg.output / registry.folder_name(p["id"], p["name"])
-        c = {k: len(list(folder.glob(f"*{cfg.separator}{cfg.label_of(k)}*.pdf"))) for k in kinds}
-        missing = []
-        if not c["resume"] and not c["profile"]:
-            missing.append("이력서")
-        if not c["bank"] and not c["id_bank"]:
-            missing.append("통장사본")
-        if not c["id"] and not c["id_bank"]:
-            missing.append("신분증사본")
-        ws.append([p["id"], p["name"], p.get("tag", ""), folder.name, *[c[k] for k in kinds], ", ".join(missing)])
+    for p in roster(cfg, registry):
+        ws.append([p["id"], p["name"], p["tag"], p["folder"], *[p["counts"][k] for k in kinds], ", ".join(p["missing"])])
     for col, w in zip("ABCDEFGHIJ", [8, 10, 8, 18, 8, 8, 9, 11, 14, 28]):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "A2"

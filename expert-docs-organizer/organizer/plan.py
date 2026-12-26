@@ -132,13 +132,14 @@ def assist_with_api(cfg: Config, analyses: list[FileAnalysis]) -> int:
     return done
 
 
-def build_rows(cfg: Config, analyses: list[FileAnalysis], ledger: Ledger, registry: Registry) -> list[Row]:
+def build_rows(cfg: Config, analyses: list[FileAnalysis], ledger: Ledger, registry: Registry,
+               include_done: bool = False) -> list[Row]:
     rows: list[Row] = []
     for fa in analyses:
         if fa.error:
             rows.append(Row("N", fa.name, "", "unknown", fa.rel, "", fa.n_pages, list(fa.blocking), sha1=fa.sha1))
             continue
-        handled = ledger.handled_pages(fa.sha1)
+        handled = set() if include_done else ledger.handled_pages(fa.sha1)  # --all 이면 처리한 줄도 다시 보여 준다
         for seg in fa.segments:
             pages = pages_to_text(seg.pages)
             if pages in handled:
@@ -317,7 +318,7 @@ def make_plan(cfg: Config, include_done: bool = False, use_api: bool = True, lim
                 print(f"API 보조 판단 {asked}건")
         except Exception as e:  # API가 없어도 계획서는 만든다
             print(f"! API 보조를 건너뜁니다: {e}")
-    rows = build_rows(cfg, analyses, ledger, registry)
+    rows = build_rows(cfg, analyses, ledger, registry, include_done)
     if not rows:
         print("\n새로 정리할 파일이 없습니다.")
         return cfg.plan_path
@@ -326,3 +327,52 @@ def make_plan(cfg: Config, include_done: bool = False, use_api: bool = True, lim
     print(f"\n계획서를 만들었습니다: {path}")
     print(f"  전체 {len(rows)}줄 · 자동 {len(rows) - review}줄 · 검토필요 {review}줄")
     return path
+
+
+EDITABLE = ("처리", "이름", "구분", "문서종류", "쪽")
+
+
+def read_plan_table(cfg: Config) -> list[dict[str, str]]:
+    """계획서의 모든 줄을 머리글→값 사전으로 읽는다."""
+    if not cfg.plan_path.exists():
+        raise ValueError("계획서가 아직 없습니다. '2. 계획 만들기'를 먼저 실행해야 합니다.")
+    ws = load_workbook(cfg.plan_path, data_only=True)["계획"]
+    it = ws.iter_rows(values_only=True)
+    headers = list(next(it))
+    return [{h: "" if v is None else str(v) for h, v in zip(headers, row, strict=False)}
+            for row in it if row[headers.index("원본파일")]]
+
+
+def update_plan_row(cfg: Config, number: int, changes: dict[str, str]) -> dict[str, str]:
+    """계획서 한 줄의 칸을 고쳐 저장하고, 고친 뒤의 줄을 돌려준다. 값이 잘못되면 ValueError."""
+    wb = load_workbook(cfg.plan_path)
+    ws = wb["계획"]
+    col = {c.value: c.column for c in ws[1]}
+    target = next((r for r in range(2, ws.max_row + 1) if str(ws.cell(r, col["번호"]).value) == str(number)), None)
+    if target is None:
+        raise ValueError(f"{number}번 줄이 계획서에 없습니다.")
+    for name, value in changes.items():
+        value = value.strip()
+        if name not in EDITABLE:
+            raise ValueError(f"'{name}' 칸은 고칠 수 없습니다. 고칠 수 있는 칸: {', '.join(EDITABLE)}")
+        if name == "처리":
+            value = value.upper()
+            if value not in ("Y", "N", "X"):
+                raise ValueError("처리는 Y, N, X 중 하나여야 합니다.")
+        elif name == "문서종류" and cfg.code_of(value) in (None, "unknown"):
+            kinds = [cfg.label_of(k) for k in SAVE_KINDS] + [OTHER_LABEL]
+            raise ValueError(f"문서종류는 다음 중 하나여야 합니다: {', '.join(kinds)}")
+        elif name == "쪽":
+            text_to_pages(value, int(float(ws.cell(target, col["총쪽수"]).value or 0)))
+        elif name == "이름":
+            value = value.replace(" ", "")
+        ws.cell(target, col[name]).value = value
+    for stale in ("ID(예정)", "저장 파일명(예정)"):  # 미리 보기는 실행할 때 다시 계산된다
+        ws.cell(target, col[stale]).value = ""
+    if cfg.code_of(str(ws.cell(target, col["문서종류"]).value or "")) not in SAVE_KINDS \
+            and str(ws.cell(target, col["처리"]).value) == "Y":
+        raise ValueError("문서종류가 기타·미분류인 줄은 처리를 Y로 둘 수 없습니다. 문서종류를 먼저 정해 주세요.")
+    if str(ws.cell(target, col["처리"]).value) == "Y" and not ws.cell(target, col["이름"]).value:
+        raise ValueError("이름이 비어 있는 줄은 처리를 Y로 둘 수 없습니다. 이름을 먼저 정해 주세요.")
+    wb.save(cfg.plan_path)
+    return {h: "" if ws.cell(target, c).value is None else str(ws.cell(target, c).value) for h, c in col.items()}

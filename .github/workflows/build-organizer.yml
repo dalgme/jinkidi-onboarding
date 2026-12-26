@@ -119,6 +119,7 @@ jobs:
             gh release edit "$tag" --notes-file RELEASE_NOTES.md
           else
             gh release create "$tag" dist/ExpertDocsOrganizer.exe --target "$GITHUB_SHA" \
-              --title "ExpertDocsOrganizer $version" --notes-file RELEASE_NOTES.md --latest=false
+              --title "ExpertDocsOrganizer $version" --notes-file RELEASE_NOTES.md --latest
           fi
+          gh release edit "$tag" --latest
           echo "::notice title=release::https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
