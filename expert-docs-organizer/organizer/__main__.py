@@ -22,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("extract", help="이력서·프로필에서 이력 정보 추출")
     p.add_argument("--force", action="store_true", help="이미 추출한 사람도 다시")
     p.add_argument("--only", default="", help="이 ID만(예: L001)")
+    p = sub.add_parser("ocr", help="파일 한 개의 글자를 읽어 보여 줌(스캔이 왜 안 읽히는지 확인용)")
+    p.add_argument("file")
     args = parser.parse_args(argv)
     if args.log:
         sys.stdout = sys.stderr = open(args.log, "w", encoding="utf-8", buffering=1)  # noqa: SIM115
@@ -42,6 +44,17 @@ def main(argv: list[str] | None = None) -> int:
         from .apply import apply_plan
 
         apply_plan(cfg)
+    elif args.command == "ocr":
+        from . import ocr
+        from .analyze import read_pages
+        from .convert import Converter
+
+        engine = ocr.make_engine(cfg.ocr_engine, cfg.tesseract_cmd)
+        pdf = cfg.cache_dir / "ocr-test.pdf"
+        Converter().to_pdf(Path(args.file), pdf)
+        print(f"OCR: {engine.name}")
+        for page in read_pages(pdf, engine, cfg.ocr_dpi)[0]:
+            print(f"--- {page.index + 1}쪽 ---\n{page.text.strip()}")
     elif args.command == "extract":
         from .extract import extract_all
 

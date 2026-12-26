@@ -34,11 +34,6 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover tests
 
-      - name: Korean OCR language (best effort)
-        continue-on-error: true
-        timeout-minutes: 8
-        run: Add-WindowsCapability -Online -Name "Language.OCR~~~ko-KR~0.0.1.0"
-
       - name: Build exe
         run: |
           $dll = python -c "import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec('pyhwpx').submodule_search_locations[0]) / 'FilePathCheckerModule.dll')"
@@ -58,19 +53,30 @@ jobs:
           Get-Content ci\doctor.log -Encoding utf8
           "exit code: $($p.ExitCode) (한글·파워포인트가 없는 서버라 [문제]가 나오는 것이 정상)"
 
+      # 이 서버에는 한국어 OCR이 없어 영어로 Windows 내장 OCR 호출 경로만 확인한다
+      - name: Run exe - Windows OCR
+        env:
+          ORGANIZER_OCR_LANG: en
+        run: |
+          python -c "from PIL import Image, ImageDraw, ImageFont; im = Image.new('RGB', (1400, 300), 'white'); ImageDraw.Draw(im).text((40, 100), 'HELLO ORGANIZER 2026', font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf', 80), fill='black'); im.save(r'ci\en.png')"
+          $p = Start-Process dist\ExpertDocsOrganizer.exe -ArgumentList '--config','ci\config.toml','--log','ci\ocr.log','ocr','ci\en.png' -Wait -PassThru
+          $text = Get-Content ci\ocr.log -Raw -Encoding utf8
+          $text
+          if ($p.ExitCode -ne 0 -or $text -notmatch 'HELLO') { throw "Windows OCR did not read the sample" }
+
       - name: Run exe - plan
         run: |
           $p = Start-Process dist\ExpertDocsOrganizer.exe -ArgumentList '--config','ci\config.toml','--log','ci\plan.log','plan' -Wait -PassThru
           Get-Content ci\plan.log -Encoding utf8
           if ($p.ExitCode -ne 0) { throw "plan failed: $($p.ExitCode)" }
-          python tests/ci_check.py ci\out plan | Tee-Object ci\check-plan.log
+          python tests/ci_check.py ci\out plan
 
       - name: Run exe - apply
         run: |
           $p = Start-Process dist\ExpertDocsOrganizer.exe -ArgumentList '--config','ci\config.toml','--log','ci\apply.log','apply' -Wait -PassThru
           Get-Content ci\apply.log -Encoding utf8
           if ($p.ExitCode -ne 0) { throw "apply failed: $($p.ExitCode)" }
-          python tests/ci_check.py ci\out apply | Tee-Object ci\check-apply.log
+          python tests/ci_check.py ci\out apply
 
       - name: Run exe - window opens
         run: |
@@ -83,7 +89,8 @@ jobs:
       - name: Report
         if: always()
         run: |
-          foreach ($name in 'doctor','plan','check-plan','apply','check-apply','window') {
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          foreach ($name in 'doctor','ocr','plan','apply','window') {
             $file = "ci\$name.log"
             if (Test-Path $file) {
               $text = Get-Content $file -Raw -Encoding utf8

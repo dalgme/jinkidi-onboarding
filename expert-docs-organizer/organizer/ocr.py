@@ -23,12 +23,13 @@ class _WindowsOcr:
         from winrt.windows.globalization import Language
         from winrt.windows.media.ocr import OcrEngine
 
-        if not OcrEngine.is_language_supported(Language("ko")):
+        self._lang = os.environ.get("ORGANIZER_OCR_LANG", "ko")  # 시험할 때만 다른 언어로 바꾼다
+        if not OcrEngine.is_language_supported(Language(self._lang)):
             raise OcrUnavailable("Windows에 한국어 OCR 언어 팩이 없습니다.")
         self._winocr = winocr
 
     def read(self, image: Image.Image) -> str:
-        result = self._winocr.recognize_pil_sync(image, "ko")
+        result = self._winocr.recognize_pil_sync(image, self._lang)
         return "\n".join(line["text"] for line in result["lines"])
 
 
