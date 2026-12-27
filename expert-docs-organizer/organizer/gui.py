@@ -48,6 +48,7 @@ class App:
             "output": tk.StringVar(value=data["output"]),
             "api_key": tk.StringVar(value=data["api_key"]),
             "model": tk.StringVar(value=data["model"]),
+            "max_file_mb": tk.StringVar(value=str(data["max_file_mb"])),
         }
         self.extra = {k: data[k] for k in ("effort", "prefix", "digits")}
         self.status = tk.StringVar(value="준비됨")
@@ -61,7 +62,7 @@ class App:
     def _build(self) -> None:
         root = self.root
         root.title(f"전문가 서류 정리 {__version__}")
-        root.geometry("880x720")
+        root.geometry("880x760")
         root.minsize(760, 600)
         pad = {"padx": 8, "pady": 4}
 
@@ -76,10 +77,15 @@ class App:
         ttk.Entry(box, textvariable=self.vars["api_key"], show="•").grid(row=2, column=1, sticky="ew", **pad)
         ttk.Combobox(box, textvariable=self.vars["model"], values=settings.MODELS, state="readonly",
                      width=18).grid(row=2, column=2, **pad)
+        limit = ttk.Frame(box)
+        limit.grid(row=3, column=0, columnspan=3, sticky="w", **pad)
+        ttk.Label(limit, text="용량 제한").pack(side="left")
+        ttk.Entry(limit, textvariable=self.vars["max_file_mb"], width=6, justify="right").pack(side="left", padx=(14, 4))
+        ttk.Label(limit, text="MB — 저장한 PDF가 이보다 크면 자동으로 줄여 다시 저장합니다(0이면 줄이지 않음)").pack(side="left")
         ttk.Label(
             box, foreground="#555555",
             text="원본 폴더는 읽기만 합니다. API 키는 이 PC의 Windows 계정으로 암호화해 저장하며, 이력 정보 추출과 AI와 대화에 쓰입니다.",
-        ).grid(row=3, column=0, columnspan=3, sticky="w", **pad)
+        ).grid(row=4, column=0, columnspan=3, sticky="w", **pad)
 
         steps = ttk.LabelFrame(root, text="순서대로 실행")
         steps.pack(fill="x", padx=10, pady=4)

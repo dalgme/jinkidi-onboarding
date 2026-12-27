@@ -50,7 +50,7 @@ class ChatToolTest(unittest.TestCase):
         for sha, text in (("aaa", "이력서 성명 홍길동 주민번호 800101-1234568"), ("bbb", "비밀 800101-1234568"), ("ccc", "주민등록증"),
                           ("ddd", "동의서 본문")):
             pages = [{"index": i, "text": text, "scanned": False} for i in range(2)]
-            (self.cfg.cache_dir / f"{sha}.json").write_text(json.dumps({"pages": pages}), encoding="utf-8")
+            (self.cfg.cache_dir / f"{sha}.json").write_text(json.dumps({"pages": pages, "total": 2}), encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -94,12 +94,21 @@ class ChatToolTest(unittest.TestCase):
         self.assertEqual((row["처리"], row["이름"], row["문서종류"]), ("Y", "서지원", "통장사본"))
         self.assertEqual(len(list(self.cfg.admin_dir.glob("계획서-대화전-*.xlsx"))), 1)
 
+    def test_other_document_name_and_date_can_be_set(self):
+        changes = [{"column": "kind", "value": "강의 수락서"}, {"column": "name", "value": "홍길동"},
+                   {"column": "action", "value": "Y"}, {"column": "date", "value": "2024-03-15"}]
+        (_, is_error), = self.ask(use(1, "update_plan_row", row_number=4, changes=changes))
+        self.assertFalse(is_error)
+        row = read_plan_table(self.cfg)[3]
+        self.assertEqual((row["처리"], row["문서종류"], row["문서일자"]), ("Y", "강의수락서", "2024-03-15"))
+
     def test_invalid_updates_are_rejected(self):
         results = self.ask(
-            use(1, "update_plan_row", row_number=4, changes=[{"column": "action", "value": "Y"}]),  # 기타는 저장 불가
+            use(1, "update_plan_row", row_number=4, changes=[{"column": "action", "value": "Y"}]),  # 이름이 없음
             use(2, "update_plan_row", row_number=1, changes=[{"column": "pages", "value": "1-9"}]),
             use(3, "update_plan_row", row_number=99, changes=[{"column": "name", "value": "가"}]),
             use(4, "update_plan_row", row_number=2, changes=[{"column": "action", "value": "Y"}]),  # 이름·종류 없음
+            use(5, "update_plan_row", row_number=1, changes=[{"column": "date", "value": "2024/3/15"}]),
         )
         self.assertTrue(all(is_error for _, is_error in results))
         rows = read_plan_table(self.cfg)

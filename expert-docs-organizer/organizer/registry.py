@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+import re
+from datetime import date, datetime
 from pathlib import Path
 
 from .config import Config
@@ -88,6 +89,14 @@ class Ledger:
         e = self.files.get(sha1, {})
         return set(e.get("saved", {})) | set(e.get("excluded", []))
 
+    def saved_info(self) -> dict[str, dict]:
+        """저장한 파일(결과 폴더 기준 경로) → {sha1, pages, date}. 문서일자와 글자 기록을 찾는 데 쓴다."""
+        out = {}
+        for sha1, e in self.files.items():
+            for pages, target in e.get("saved", {}).items():
+                out[target] = {"sha1": sha1, "pages": pages, "date": e.get("dates", {}).get(pages, "")}
+        return out
+
     def save(self) -> None:
         _save(self.path, self.files)
 
@@ -100,3 +109,26 @@ def allot_name(folder: Path, base: str, sep: str, taken: set[str]) -> str:
         name = f"{base}{sep}{n}.pdf"
     taken.add(str(folder / name))
     return name
+
+
+VERSIONED = ("resume", "profile")  # 여러 건이면 v1, v2 … 로 나누어 두는 종류
+
+
+def version_number(path: Path) -> int:
+    """파일명 끝의 버전 번호(-v3 → 3). 번호가 없으면 1."""
+    m = re.search(r"v(\d+)$", path.stem)
+    return int(m.group(1)) if m else 1
+
+
+def latest_version(cfg: Config, folder: Path, kind: str, info: dict[str, dict]) -> Path | None:
+    """사람 폴더에서 그 종류의 최신본. 문서일자가 가장 늦은 것, 같으면 버전 번호가 큰 것."""
+    files = sorted(folder.glob(f"*{cfg.separator}{cfg.label_of(kind)}*.pdf"))
+    if not files:
+        return None
+
+    def key(p: Path) -> tuple[str, int]:
+        rel = p.relative_to(cfg.output).as_posix()
+        day = info.get(rel, {}).get("date") or date.fromtimestamp(p.stat().st_mtime).isoformat()
+        return day, version_number(p)
+
+    return max(files, key=key)

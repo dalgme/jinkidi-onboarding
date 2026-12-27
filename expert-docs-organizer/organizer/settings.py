@@ -11,7 +11,7 @@ from .config import Config, validate
 
 MODELS = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
 _DEFAULTS = {"input": "", "output": "", "model": MODELS[0], "effort": "medium", "prefix": "L", "digits": 3,
-             "api_key_protected": ""}
+             "max_file_mb": 5, "api_key_protected": ""}
 
 
 def app_dir() -> Path:
@@ -62,6 +62,13 @@ def save(data: dict) -> None:
     _path().write_text(json.dumps(stored, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _number(value, default: float) -> float:
+    try:
+        return max(float(value), 0.0)
+    except (TypeError, ValueError):
+        return default
+
+
 def to_config(data: dict) -> Config:
     """창에 입력한 값으로 실행 설정을 만든다. 값이 빠졌으면 SystemExit."""
     if not data.get("input") or not data.get("output"):
@@ -74,6 +81,7 @@ def to_config(data: dict) -> Config:
         api_model=data.get("model") or MODELS[0],
         api_effort=data.get("effort") or "medium",
         api_key=data.get("api_key", ""),
+        max_file_mb=_number(data.get("max_file_mb"), 5.0),
     )
     validate(cfg)
     return cfg

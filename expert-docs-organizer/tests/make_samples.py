@@ -57,6 +57,28 @@ def BANK(name: str) -> list[str]:
     return ["통장사본", "", "가나은행", f"예금주  {name}", "계좌번호  000-000-000000", "예금종류  보통예금"]
 
 
+CONSENT = [
+    "개인정보 수집·이용 동의서\n\n1. 수집 항목: 성명, 생년월일, 학력, 경력, 연락처, 계좌번호\n2. 수집 목적: 강사 섭외 및 강사료 지급\n"
+    "3. 보유 기간: 5년\n\n위 내용을 읽고 이해하였습니다.",
+    "위와 같이 개인정보를 수집·이용하는 데 동의합니다.\n\n2024년 3월 15일\n\n성명  김영희  (서명)",
+]
+
+
+def ACCEPT(name: str, rrn: str) -> list[str]:
+    return ["강 의 수 락 서", "", f"성명  {name}", f"주민등록번호  {rrn}", "은행  가나은행", "계좌번호  000-000-000000", "",
+            "위 강의를 수락합니다.", "2024. 03. 15"]
+
+
+def big_scan(lines: list[str]) -> Image.Image:
+    """용량이 큰 스캔 흉내: 잡음 섞인 300dpi 컬러 쪽."""
+    img = Image.effect_noise((2480, 3508), 20).convert("RGB")
+    d = ImageDraw.Draw(img)
+    font = ImageFont.truetype(FONT, 90)
+    for i, line in enumerate(lines):
+        d.text((240, 400 + i * 180), line, font=font, fill=(10, 10, 40))
+    return img
+
+
 def build(root: Path) -> None:
     # 1) 사람 폴더 안에 서류가 따로따로
     text_pdf(root / "홍길동" / "이력서.pdf", resume("홍길동", "800101-1234568"))
@@ -72,10 +94,15 @@ def build(root: Path) -> None:
         image_pdf(p, [img])
         doc.insert_pdf(pymupdf.open(p))
         p.unlink()
+    text_pdf(tmp, CONSENT)  # 뒤에 두 쪽짜리 동의서(둘째 쪽에는 제목이 없다)
+    doc.insert_pdf(pymupdf.open(tmp))
     doc.save(root / "김영희_제출서류(통합).pdf")
     tmp.unlink()
     # 3) 이력서와 프로필이 둘 다 있는 아나운서
-    text_pdf(root / "박지민 이력서.pdf", resume("박지민"))
+    old, new = resume("박지민"), resume("박지민")
+    new[1] += "\n2024  최신판에만 있는 경력"
+    text_pdf(root / "박지민 이력서_2022.pdf", old)  # 이력서가 두 판: 파일명의 날짜로 순서를 정한다
+    text_pdf(root / "박지민 이력서(2024.03.15).pdf", new)
     text_pdf(root / "아나운서 박지민 프로필.pdf",
              ["PROFILE\n\n아나운서 박지민\n\n2012 다라방송 공채 아나운서\n2015 뉴스 진행\n2019 기업 행사 사회 다수\n2022 지역 축제 MC"])
     # 4) 신분증과 통장이 한 쪽에
@@ -86,6 +113,9 @@ def build(root: Path) -> None:
     image_pdf(root / "통장사본" / "정우성.pdf", [scan(BANK("정우성"))])
     # 7) 정리 대상이 아닌 문서
     text_pdf(root / "기타" / "개인정보 수집 이용 동의서.pdf", ["개인정보 수집·이용 동의서\n\n본인은 개인정보 수집에 동의합니다."])
+    # 9) 수락서(스캔, 주민번호·계좌번호 칸이 있는 서식)와 용량이 큰 스캔
+    image_pdf(root / "홍길동" / "강의 수락서.pdf", [scan(ACCEPT("홍길동", "800101-1234568"))])
+    big_scan(BANK("한가람")).save(root / "한가람 통장사본.pdf", resolution=300, quality=95)
     # 8) 이름 단서가 전혀 없는 스캔
     image_pdf(root / "scan0001.pdf", [scan(["가나다라 마바사", "아무 단서 없는 문서"])])
 

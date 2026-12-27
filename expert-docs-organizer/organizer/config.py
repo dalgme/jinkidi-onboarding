@@ -39,6 +39,7 @@ class Config:
     api_classify: bool = True
     api_key: str = ""  # 비어 있으면 환경변수·로그인 정보를 쓴다
     write_person_txt: bool = True
+    max_file_mb: float = 5.0  # 이보다 큰 PDF는 그림을 다시 압축해 줄인다(0이면 줄이지 않음)
 
     @property
     def admin_dir(self) -> Path:
@@ -52,23 +53,27 @@ class Config:
     def plan_path(self) -> Path:
         return self.output / "계획서.xlsx"
 
-    def label_of(self, code: str) -> str:
+    def label_of(self, code: str, other_label: str = "") -> str:
+        """종류 코드 → 계획서·파일명에 쓰는 이름. 그 밖의 서류(other)는 서류 이름을 그대로 쓴다."""
         if code == "other":
-            return OTHER_LABEL
+            return other_label or OTHER_LABEL
         if code == "unknown":
             return UNKNOWN_LABEL
         return self.labels[code]
 
-    def code_of(self, label: str) -> str | None:
+    def code_of(self, label: str) -> str:
+        """계획서의 문서종류 글자 → 종류 코드. 기본 다섯 가지가 아니면 그 밖의 서류(other)."""
         label = (label or "").strip()
         for code, name in self.labels.items():
             if name == label:
                 return code
-        if label == OTHER_LABEL:
-            return "other"
         if label in (UNKNOWN_LABEL, ""):
             return "unknown"
-        return None
+        return "other"
+
+    @property
+    def max_file_bytes(self) -> int:
+        return int(self.max_file_mb * 1024 * 1024)
 
 
 def load_config(path: Path) -> Config:
@@ -103,6 +108,7 @@ def load_config(path: Path) -> Config:
         api_effort=api.get("effort", "medium"),
         api_classify=bool(api.get("use_for_classification", True)),
         write_person_txt=bool(opts.get("write_person_txt", True)),
+        max_file_mb=float(opts.get("max_file_mb", 5)),
     )
     validate(cfg)
     return cfg

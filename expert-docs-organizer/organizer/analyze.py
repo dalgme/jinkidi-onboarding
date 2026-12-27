@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 import pymupdf
 from PIL import Image
 
 from . import ocr as ocr_mod
-from .classify import Page, Segment, compact, hints_from_path, segment_pages
+from .classify import Page, Segment, compact, hints_from_path, other_hint_from_path, segment_pages
 from .config import Config
 from .convert import Converter
 from .names import candidates_from_string, name_from_content
@@ -30,6 +32,8 @@ class FileAnalysis:
     name: str = ""
     name_conf: str = ""  # 확실 / 보통 / 낮음
     name_why: str = ""
+    doc_date: str = ""  # 문서일자(YYYY-MM-DD): 파일명의 날짜, 없으면 파일 수정일
+    date_why: str = ""
     blocking: list[str] = field(default_factory=list)  # 사람이 정해 줘야 하는 문제
     soft: list[str] = field(default_factory=list)  # 확인만 하면 되는 문제
     error: str = ""
@@ -45,6 +49,33 @@ def sha1_of(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+_DATE_PATTERNS = [
+    re.compile(r"(?<!\d)(20[0-4]\d)[.\-_/년 ]{0,2}(0[1-9]|1[0-2])[.\-_/월 ]{0,2}(0[1-9]|[12]\d|3[01])(?!\d)"),  # 2024-03-15
+    re.compile(r"(?<!\d)([0-4]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)"),  # 240315
+    re.compile(r"(?<!\d)(20[0-4]\d)[.\-_/년 ]{0,2}(0?[1-9]|1[0-2])(?:월|(?!\d))"),  # 2024.03 / 2024년 3월
+    re.compile(r"(?<!\d)(20[0-4]\d)(?!\d)"),  # 2024
+]
+
+
+def date_from_name(name: str) -> str:
+    """파일명에 적힌 날짜(YYYY-MM-DD). 없거나 말이 안 되는 날짜면 빈 문자열."""
+    for pattern in _DATE_PATTERNS:
+        m = pattern.search(name)
+        if not m:
+            continue
+        year = int(m.group(1))
+        year = year + 2000 if year < 100 else year
+        month = int(m.group(2)) if m.lastindex >= 2 else 1
+        day = int(m.group(3)) if m.lastindex >= 3 else 1
+        try:
+            found = date(year, month, day)
+        except ValueError:
+            continue
+        if date(2000, 1, 1) <= found <= date.today():
+            return found.isoformat()
+    return ""
 
 
 def read_pages(pdf: Path, engine, dpi: int) -> tuple[list[Page], int, bool]:
@@ -78,6 +109,9 @@ def cached_pdf(cfg: Config, sha1: str) -> Path:
 def analyze_file(cfg: Config, src: Path, converter: Converter, engine) -> FileAnalysis:
     rel = src.relative_to(cfg.input).as_posix()
     fa = FileAnalysis(rel=rel, sha1=sha1_of(src), ext=src.suffix.lower())
+    fa.doc_date, fa.date_why = date_from_name(src.stem), "파일명의 날짜"
+    if not fa.doc_date:
+        fa.doc_date, fa.date_why = date.fromtimestamp(src.stat().st_mtime).isoformat(), "파일 수정일"
     pdf = cached_pdf(cfg, fa.sha1)
     text_cache = cfg.cache_dir / f"{fa.sha1}.json"
     try:
@@ -106,7 +140,7 @@ def analyze_file(cfg: Config, src: Path, converter: Converter, engine) -> FileAn
     parts = Path(rel).parts
     parents = list(reversed(parts[:-1]))[:3]
     hints = hints_from_path(Path(rel).stem, parents)
-    fa.segments = segment_pages(fa.pages, hints, fa.ext)
+    fa.segments = segment_pages(fa.pages, hints, fa.ext, other_hint_from_path(Path(rel).stem, parents))
     _decide_name(fa, Path(rel).stem, parents)
     return fa
 

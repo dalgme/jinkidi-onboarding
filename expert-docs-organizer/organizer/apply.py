@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import csv
-import re
 import shutil
 from datetime import datetime
 
@@ -13,10 +12,9 @@ from openpyxl.styles import Font
 from .analyze import cached_pdf, sha1_of
 from .config import EDITABLE_EXTS, Config
 from .convert import ConvertError, Converter
-from .plan import SAVE_KINDS, Row, read_plan, text_to_pages
-from .registry import Ledger, Registry, allot_name
-
-_BAD_CHARS = re.compile(r'[\\/:*?"<>|\s]')
+from .plan import CORE_KINDS, SAVE_KINDS, Row, count_saved, read_plan, target_names, text_to_pages
+from .registry import Ledger, Registry, latest_version
+from .shrink import mb, shrink_pdf, shrink_saved
 
 
 def apply_plan(cfg: Config) -> None:
@@ -25,23 +23,23 @@ def apply_plan(cfg: Config) -> None:
     todo: list[Row] = []
     problems: list[str] = []
     for n, r in enumerate(rows, 1):
-        r.name = _BAD_CHARS.sub("", r.name)
         if r.action != "Y":
             continue
         if not r.name:
             problems.append(f"{n}번 줄: 처리가 Y인데 이름이 비어 있음 — 건너뜀")
         elif r.kind not in SAVE_KINDS:
-            problems.append(f"{n}번 줄: 처리가 Y인데 문서종류가 '{cfg.label_of(r.kind)}' — 건너뜀")
-        else:
+            problems.append(f"{n}번 줄: 처리가 Y인데 문서종류가 '{r.doc_label(cfg)}' — 건너뜀")
+        elif r.pages not in ledger.files.get(r.sha1, {}).get("saved", {}):  # 이미 저장한 쪽은 다시 저장하지 않는다
             todo.append(r)
 
     ids = registry.assign([(r.name, r.tag) for r in todo])
     registry.save()
+    targets = target_names(cfg, registry, ids, todo)
     converter = Converter()
     log: list[tuple[str, str, str, str]] = []
-    saved = 0
+    saved = shrunk = 0
     try:
-        for r in todo:
+        for r, name in zip(todo, targets, strict=True):
             src = cfg.input / r.source
             pid = ids[(r.name, r.tag)]
             try:
@@ -50,26 +48,33 @@ def apply_plan(cfg: Config) -> None:
                 if sha1_of(src) != r.sha1:
                     raise ValueError("계획을 만든 뒤 원본이 바뀜 — 계획을 다시 만드세요")
                 entry = ledger.entry(r.sha1, r.source)
-                if r.pages in entry["saved"]:
-                    continue  # 이미 저장한 쪽
                 pdf = cached_pdf(cfg, r.sha1)
                 if not pdf.exists():
                     converter.to_pdf(src, pdf)
                 pages = text_to_pages(r.pages, r.total)
                 folder = cfg.output / registry.folder_name(pid, r.name)
                 folder.mkdir(parents=True, exist_ok=True)
-                base = f"{pid}{cfg.separator}{r.name}{cfg.separator}{cfg.label_of(r.kind)}"
-                target = folder / allot_name(folder, base, cfg.separator, set())
+                target = folder / name
+                if target.exists():
+                    raise ValueError(f"같은 이름의 파일이 이미 있음: {name} — 계획을 다시 만드세요")
                 with pymupdf.open(pdf) as doc, pymupdf.open() as out:
                     for i in pages:
                         out.insert_pdf(doc, from_page=i, to_page=i)
                     out.save(target, garbage=3, deflate=True)
+                result = "저장"
+                reduced = shrink_pdf(target, cfg.max_file_bytes)
+                if reduced:
+                    shrunk += 1
+                    result = f"저장(용량 줄임 {mb(reduced[0])} → {mb(reduced[1])})"
+                if cfg.max_file_bytes and target.stat().st_size > cfg.max_file_bytes:
+                    result += f" — 줄여도 {mb(target.stat().st_size)}로 제한보다 큼"
                 whole_file = len(pages) == r.total
                 if cfg.keep_editable_original and whole_file and src.suffix.lower() in EDITABLE_EXTS:
                     shutil.copy2(src, target.with_suffix(src.suffix.lower()))
                 rel_target = target.relative_to(cfg.output).as_posix()
                 entry["saved"][r.pages] = rel_target
-                log.append((r.source, r.pages, rel_target, "저장"))
+                entry.setdefault("dates", {})[r.pages] = r.date
+                log.append((r.source, r.pages, rel_target, result))
                 saved += 1
             except (ValueError, ConvertError, OSError, RuntimeError) as e:
                 problems.append(f"{r.source} ({r.pages}쪽): {e}")
@@ -92,6 +97,11 @@ def apply_plan(cfg: Config) -> None:
         entry["done"] = all(r.action != "N" and (r.pages in handled or not r.pages) for r in group)
     ledger.save()
 
+    # 이전에 저장해 둔 파일 가운데 제한보다 큰 것도 줄인다
+    for rel, before, after in shrink_saved(cfg):
+        shrunk += 1
+        log.append(("", "", rel, f"용량 줄임 {mb(before)} → {mb(after)}"))
+
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     log_path = cfg.admin_dir / f"적용기록-{stamp}.csv"
     with log_path.open("w", newline="", encoding="utf-8-sig") as f:
@@ -101,18 +111,22 @@ def apply_plan(cfg: Config) -> None:
     write_roster(cfg, registry)
 
     held = sum(1 for r in rows if r.action == "N")
-    print(f"\n저장 {saved}건 · 보류 {held}줄 · 문제 {len(problems)}건")
+    print(f"\n저장 {saved}건 · 용량 줄임 {shrunk}건 · 보류 {held}줄 · 문제 {len(problems)}건")
     for p in problems:
         print(f"  ! {p}")
+    for _, _, rel, result in log:
+        if "제한보다 큼" in result:
+            print(f"  ! {rel}: {result.split(' — ')[-1]}")
     print(f"명단: {cfg.output / '명단.xlsx'}\n기록: {log_path}")
 
 
 def roster(cfg: Config, registry: Registry) -> list[dict]:
-    """사람별 ID·폴더·서류 수·누락 서류."""
+    """사람별 ID·폴더·서류 수·누락 서류·최신 이력서."""
+    info = Ledger(cfg).saved_info()
     out = []
     for p in sorted(registry.people, key=lambda x: x["number"]):
         folder = cfg.output / registry.folder_name(p["id"], p["name"])
-        c = {k: len(list(folder.glob(f"*{cfg.separator}{cfg.label_of(k)}*.pdf"))) for k in SAVE_KINDS}
+        c = count_saved(cfg, folder)
         missing = []
         if not c["resume"] and not c["profile"]:
             missing.append("이력서")
@@ -120,8 +134,11 @@ def roster(cfg: Config, registry: Registry) -> list[dict]:
             missing.append("통장사본")
         if not c["id"] and not c["id_bank"]:
             missing.append("신분증사본")
+        latest = latest_version(cfg, folder, "resume", info) if folder.exists() else None
+        others = sorted(f.stem.split(cfg.separator, 2)[-1] for f in folder.glob("*.pdf")
+                        if not any(f"{cfg.separator}{cfg.label_of(k)}" in f.stem for k in CORE_KINDS)) if folder.exists() else []
         out.append({"id": p["id"], "name": p["name"], "tag": p.get("tag", ""), "folder": folder.name,
-                    "counts": c, "missing": missing})
+                    "counts": c, "missing": missing, "latest_resume": latest.name if latest else "", "others": others})
     return out
 
 
@@ -130,13 +147,13 @@ def write_roster(cfg: Config, registry: Registry) -> None:
     wb = Workbook()
     ws = wb.active
     ws.title = "명단"
-    kinds = list(SAVE_KINDS)
-    ws.append(["ID", "이름", "구분", "폴더", *[cfg.label_of(k) for k in kinds], "누락"])
+    ws.append(["ID", "이름", "구분", "폴더", *[cfg.label_of(k) for k in CORE_KINDS], "그 밖의 서류", "누락", "최신 이력서(분석 기준)"])
     for cell in ws[1]:
         cell.font = Font(bold=True)
     for p in roster(cfg, registry):
-        ws.append([p["id"], p["name"], p["tag"], p["folder"], *[p["counts"][k] for k in kinds], ", ".join(p["missing"])])
-    for col, w in zip("ABCDEFGHIJ", [8, 10, 8, 18, 8, 8, 9, 11, 14, 28]):
+        ws.append([p["id"], p["name"], p["tag"], p["folder"], *[p["counts"][k] for k in CORE_KINDS],
+                   ", ".join(p["others"]), ", ".join(p["missing"]), p["latest_resume"]])
+    for col, w in zip("ABCDEFGHIJKL", [8, 10, 8, 18, 8, 8, 9, 11, 14, 30, 28, 34]):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "A2"
     wb.save(cfg.output / "명단.xlsx")

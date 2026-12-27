@@ -23,6 +23,7 @@ write_person_txt = true         # 사람 폴더에 '이력정보.txt' 저장
 ocr_engine = "auto"             # auto | windows | tesseract | none
 tesseract_cmd = ''              # Tesseract 를 쓸 때 실행 파일 경로(비우면 자동으로 찾음)
 ocr_dpi = 200
+max_file_mb = 5                 # 저장한 PDF가 이보다 크면 그림을 다시 압축해 줄임(0 = 줄이지 않음)
 
 [api]
 enabled = true                  # false 면 이력 추출과 API 보조 판단을 쓰지 않습니다
